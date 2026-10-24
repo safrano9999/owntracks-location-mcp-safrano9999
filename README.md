@@ -32,6 +32,8 @@ Each MCP client needs `CLIENT_ID`, `CLIENT_TOKEN` (32+ base64url characters), an
 4. Allow location access appropriate for background reporting, enable precise location, and choose the desired monitoring mode. Verify manual publish first, then background updates under normal OS battery restrictions.
 5. Call `list_devices`, then `get_location` for that device. Check timestamp and accuracy before relying on the result.
 
+Generate private import files with `node --env-file=owntracks-location-mcp.env scripts/phone-config.mjs https://YOUR-HOST/owntracks/pub /PRIVATE/OUTPUT/DIRECTORY`. Existing files are never overwritten. Imports enable significant-change reporting and location commands while disabling remote configuration changes. Review these settings when importing. Recent OwnTracks versions require enabling external configuration import in the app first; disable it again after import. Files contain device passwords and must be transferred privately.
+
 The receiver validates identification headers, URL selectors and supplied topics against authenticated identity. Configure payload encryption **off**: this receiver does not decrypt OwnTracks application-level encrypted payloads. Protect transport using HTTPS or the encrypted Tailscale connection; never expose Basic credentials on an unencrypted public/LAN route. No friend locations or configuration dumps are returned. iOS/Android application behaviour and background permissions must be validated on the actual phones; CI covers simulated protocol clients only.
 
 ## Street, city and address on request

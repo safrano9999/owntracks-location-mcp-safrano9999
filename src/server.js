@@ -28,10 +28,9 @@ function checkIdentity(req, url, payload, device) {
     ...url.searchParams.getAll('u').map(value => [value, device.username]),
     ...url.searchParams.getAll('d').map(value => [value, device.id]),
   ]) if (value !== undefined && value !== expected) throw new LocationError('identity_mismatch');
+  const root = `owntracks/${device.username}/${device.id}`;
   if (payload?.topic !== undefined && (typeof payload.topic !== 'string' ||
-    ![ `owntracks/${device.username}/${device.id}`, `owntracks/${device.username}/${device.id}/event`,
-      `owntracks/${device.username}/${device.id}/status`, `owntracks/${device.username}/${device.id}/info`,
-      `owntracks/${device.username}/${device.id}/waypoints` ].includes(payload.topic))) throw new LocationError('identity_mismatch');
+    (payload.topic !== root && !payload.topic.startsWith(root + '/')))) throw new LocationError('identity_mismatch');
 }
 const result = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
 function mcpServer(principal, cfg, store, requests, disconnect) {

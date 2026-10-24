@@ -1,0 +1,8 @@
+# Insert inside an existing HTTPS site; keep its original reverse_proxy in a fallback handle.
+handle /owntracks/pub {
+    rewrite * /pub
+    reverse_proxy owntracks-location-mcp:8000
+}
+# handle {
+#     reverse_proxy ORIGINAL_UPSTREAM
+# }

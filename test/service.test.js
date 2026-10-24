@@ -56,6 +56,10 @@ test('authentication, origin, identity and payload validation', async t => {
   for (const payload of [fix(undefined, {lat: 100}), fix(undefined, {lon:'13'}), fix(Date.now()), [], {_type:'encrypted'}]) assert.equal((await post(payload)).status, 400);
   assert.equal((await fetch(base+'/mcp')).status, 405);
   assert.deepEqual(await (await post(null)).json(), []);
+  // Other valid OwnTracks topics must not block the phone's outgoing queue.
+  for (const topic of ['dump', 'step', 'beacon', 'waypoint']) {
+    assert.deepEqual(await (await post({_type:'status', topic:'owntracks/rafael/android/'+topic})).json(), []);
+  }
   assert.deepEqual(await (await fetch(base+'/health')).json(), {status:'ok'});
 });
 test('SDK interoperability, empty state and bearer scoped devices', async t => {
