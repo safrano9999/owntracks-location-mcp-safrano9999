@@ -1,0 +1,18 @@
+#CONTAINER-NAME
+CONTAINER_NAME=owntracks-location-mcp
+#container-command: image
+IMAGE=ghcr.io/safrano9999/owntracks-location-mcp-safrano9999:latest
+
+# Publish only on a tailnet address or localhost behind an HTTPS proxy.
+OWNTRACKS_PUBLISH_HOST=127.0.0.1
+#container-port: OWNTRACKS_PUBLISH_PORT 8000
+OWNTRACKS_PUBLISH_PORT=8091
+OWNTRACKS_VOLUMES=owntracks-location-data:/data
+
+#repeat-group: ADDITIONAL_LINE suffix02 ADDITIONAL_LINE
+#repeat-freeform: ADDITIONAL_LINE
+ADDITIONAL_LINE=Pull=never
+ADDITIONAL_LINE_02=Network=core
+ADDITIONAL_LINE_03=NoNewPrivileges=true
+ADDITIONAL_LINE_04=ReadOnly=true
+ADDITIONAL_LINE_05=Tmpfs=/tmp:rw,nosuid,nodev,size=16m

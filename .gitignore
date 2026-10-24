@@ -1,0 +1,16 @@
+node_modules/
+.env
+*.env
+*_config.conf
+*_container.conf
+*.otrc
+*.sqlite*
+owntracks-location-mcp.container
+compose.yml
+docker-compose.yml
+coverage/
+
+config.conf
+container.conf
+build.conf
+*-compose.yml

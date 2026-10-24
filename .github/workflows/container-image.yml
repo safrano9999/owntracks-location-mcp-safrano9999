@@ -1,0 +1,94 @@
+# Source of truth: SCRIPTS/githubactions. Generated copies are overwritten.
+name: OwnTracks Location MCP image
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: New YYYY.M.N release version
+        required: true
+        type: string
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: owntracks-location-mcp-release
+  cancel-in-progress: false
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE_NAME: ghcr.io/safrano9999/owntracks-location-mcp-safrano9999
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      DOCKER_BUILD_RECORD_UPLOAD: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate unused release version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_TAG" =~ ^[0-9]{4}\.([1-9]|1[0-2])\.[1-9][0-9]*$ ]]
+          if tags="$(gh api --paginate 'users/safrano9999/packages/container/owntracks-location-mcp-safrano9999/versions?per_page=100' --jq '.[].metadata.container.tags[]' 2>/tmp/package-error)"; then
+            if grep -Fxq "$IMAGE_TAG" <<< "$tags"; then echo 'Version already exists' >&2; exit 1; fi
+          else
+            grep -q '(HTTP 404)' /tmp/package-error || { cat /tmp/package-error; exit 1; }
+          fi
+      - uses: docker/setup-buildx-action@v3
+      - name: Build candidate
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .github/scripts/Containerfile
+          build-args: MCP_REVISION=${{ github.sha }}
+          platforms: linux/amd64
+          pull: true
+          load: true
+          push: false
+          tags: owntracks-candidate:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.version=${{ inputs.image_tag }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            io.safrano9999.build.commit=${{ github.sha }}
+      - name: Unit, protocol and access control tests on runner
+        run: |
+          docker run --rm --pull=never --network none --entrypoint npm "owntracks-candidate:$GITHUB_SHA" test
+      - name: Container health, authenticated MCP and restart persistence
+        run: |
+          set -euo pipefail
+          image="owntracks-candidate:$GITHUB_SHA"
+          docker volume create owntracks-ci-data >/dev/null
+          container="$(docker run --pull=never --network none -v owntracks-ci-data:/data \
+            -e DEVICE_ID=android -e DEVICE_USERNAME=ci -e DEVICE_PASSWORD=ci-device-password-1234567890 \
+            -e CLIENT_ID=ci -e CLIENT_TOKEN=ci_client_token_12345678901234567890 -e CLIENT_DEVICES=android -d "$image")"
+          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null; docker volume rm owntracks-ci-data >/dev/null' EXIT
+          wait_ready() {
+            for attempt in $(seq 1 40); do
+              if docker exec "$container" node -e 'fetch("http://127.0.0.1:8000/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'; then return; fi
+              sleep 1
+            done
+            return 1
+          }
+          wait_ready
+          test "$(docker exec "$container" id -u)" != 0
+          docker exec -e SMOKE_SEED=1 -i "$container" node --input-type=module < .github/scripts/mcp-smoke.mjs
+          docker restart "$container" >/dev/null
+          wait_ready
+          docker exec -i "$container" node --input-type=module < .github/scripts/mcp-smoke.mjs
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish tested release and latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker tag "owntracks-candidate:$GITHUB_SHA" "$IMAGE_NAME:$IMAGE_TAG"
+          docker tag "owntracks-candidate:$GITHUB_SHA" "$IMAGE_NAME:latest"
+          docker push "$IMAGE_NAME:$IMAGE_TAG"
+          docker push "$IMAGE_NAME:latest"
+          gh api users/safrano9999/packages/container/owntracks-location-mcp-safrano9999 --jq .visibility

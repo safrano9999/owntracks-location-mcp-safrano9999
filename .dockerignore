@@ -1,0 +1,9 @@
+.git
+node_modules
+*.env
+.env
+*.conf
+*.otrc
+*.sqlite*
+deploy
+artifacts

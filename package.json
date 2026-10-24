@@ -1,0 +1,11 @@
+{
+  "name": "owntracks-location-mcp-safrano9999",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Authenticated OwnTracks HTTP receiver and device-scoped Location MCP",
+  "engines": { "node": ">=26.12.1" },
+  "scripts": { "start": "node src/main.js", "test": "node --test test/*.test.js" },
+  "dependencies": { "@modelcontextprotocol/sdk": "1.30.0", "zod": "4.4.3" }
+}
