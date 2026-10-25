@@ -51,7 +51,7 @@ OWNTRACKS_WEBHOOK_URL=https://your-gateway.example/mcp/direct
 OWNTRACKS_WEBHOOK_BEARER=<that-agent-bridge-bearer>
 ```
 
-Leave the URL blank to disable delivery. Every accepted **newer measurement** queues one JSON POST containing `text`, a stable `event_id`, and a `payload` object with device, coordinates, accuracy, measurement timestamp and age. Both HTTP and MQTT ingress use this path. There is no automatic reverse-geocoding call.
+Leave the URL blank to disable delivery. Every accepted **newer measurement** queues one JSON POST containing `text`, a stable `event_id`, and a `payload` object with device, coordinates, accuracy, measurement timestamp and age. Both HTTP and MQTT ingress use this path. Optional reverse geocoding can enrich the webhook before delivery, as described below.
 
 For the OpenClaw bridge, enable `OPENCLAW_MCP_BRIDGE_DIRECT=true`. Set `OPENCLAW_MCP_BRIDGE_DIRECT_FIFO=true` as well to make coordinates available through the agent's `new_message` tool. The bridge sends text to its saved latest channel destination and separately queues webhook data when enabled. The hook does not replace the saved channel route; FIFO acceptance also works before the first channel message establishes a route.
 
@@ -71,11 +71,22 @@ Generate private import files with `node --env-file=owntracks-location-mcp.env s
 
 The receiver validates identification headers, URL selectors and supplied topics against authenticated identity. Configure payload encryption **off**: this receiver does not decrypt OwnTracks application-level encrypted payloads. Protect transport using HTTPS or the encrypted Tailscale connection; never expose Basic credentials on an unencrypted public/LAN route. No friend locations or configuration dumps are returned. iOS/Android application behaviour and background permissions must be validated on the actual phones; CI covers simulated protocol clients only.
 
-## Street, city and address on request
+## Optional address lookup
 
-Read coordinates with `owntracks_location.get_location`, then explicitly request reverse geocoding from **`google_maps_safrano9999` → `places_geocode`** using `latlng="LATITUDE,LONGITUDE"` and `language="de"`. **`google_maps_cloud` is a separate MCP service.** Do not confuse the two. This receiver has no Google key and performs no automatic external lookup. Calling the Google tool sends the requested coordinates to Google. Report the returned address as the approximate location of the fix, considering accuracy and age; a street name does not prove the person is at a particular house.
+```dotenv
+# Blank disables address lookup. Enable the Geocoding API for this Google Maps key.
+GOOGLE_MAPS_API_KEY=
+# Default: en; use de for German place/address names where available.
+OWNTRACKS_GEOCODING_LANGUAGE=en
+```
 
-An OSM provider or self-hosted Nominatim can be integrated later. The public Nominatim service is not a default tracking backend; its usage policy and provider limits must be respected.
+With a key configured, the webhook worker sends accepted coordinates to Google's Geocoding API before forwarding them. The phone upload and SQLite location update do not wait for the lookup. This is a direct API request, without an LLM call. The first geocoding match supplies a nearby address, not proof of a particular building or driving lane.
+
+Telegram receives a `Nearby address` line alongside the original coordinates, measurement time, age and GPS accuracy. The MCP FIFO receives the same text plus `payload.geocoding`: provider, lookup status, result precision, lookup time and structured address fields for country/code, region, county, locality, district, postal code, road and house number. Missing components remain null. An autobahn name can appear in `road` when returned by Google; a single GPS fix does not independently establish which carriageway the phone occupies.
+
+The lookup has a five-second timeout. A missing result or API failure still forwards the original position, with `geocoding.status` set to `no_result` or `unavailable`. Identical coordinates reuse an in-memory result for up to five minutes, with at most 256 entries. Address results are not written to SQLite; `get_location` continues returning the measured fix, while enriched data goes through the webhook to Telegram and the bridge FIFO. Keys and API responses are not logged. Google API usage follows the configured project's quota and billing.
+
+Without automatic enrichment, clients can still read `get_location` and explicitly reverse-geocode through `google_maps_safrano9999` → `places_geocode` using `latlng="LATITUDE,LONGITUDE"` and `language="de"`. `google_maps_cloud` is a separate MCP service.
 
 ## LiteLLM and operation
 
