@@ -34,8 +34,8 @@ export class LocationStore {
     const remove = this.db.prepare('DELETE FROM positions WHERE device=?');
     for (const row of this.db.prepare('SELECT device FROM positions').all()) if (!cfg.devices.has(row.device)) remove.run(row.device);
   }
-  accept(device, payload) {
-    const value = validateLocation(payload, this.cfg, this.now());
+  accept(device, payload, source = 'owntracks_http') {
+    const value = { ...validateLocation(payload, this.cfg, this.now()), source };
     return Number(this.write.run(device, value.timestamp, JSON.stringify(value), this.now()).changes) === 1;
   }
   get(device) {

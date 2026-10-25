@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { LocationError, devicePrincipal, clientPrincipal, resolveDevice } from './config.js';
 import { LocationStore } from './store.js';
 import { LocationRequests } from './requests.js';
+import { Webhook } from './webhook.js';
+import { MqttReceiver } from './mqtt.js';
 
 const json = (res, status, body) => {
   if (res.destroyed || res.writableEnded) return;
@@ -34,7 +36,7 @@ function checkIdentity(req, url, payload, device) {
 }
 const result = data => ({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
 function mcpServer(principal, cfg, store, requests, disconnect) {
-  const server = new McpServer({ name: 'owntracks-location', version: '0.1.0' });
+  const server = new McpServer({ name: 'owntracks-location', version: '0.2.0' });
   const deviceSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/).optional().describe('Authorized device ID. Required if no default or multiple devices.');
   const wrap = fn => async (args, extra) => {
     try { return result(await fn(args, extra)); }
@@ -56,17 +58,23 @@ function mcpServer(principal, cfg, store, requests, disconnect) {
     return location;
   }));
   server.registerTool('request_location', {
-    description: 'Wait for a new measured fix. HTTP cannot wake the phone: reportLocation is delivered only on its next POST. A timeout returns last_known_location explicitly without claiming it was refreshed. Pending commands expire with this request.',
+    description: 'Request a newly measured fix. HTTP delivers reportLocation on the next phone POST; MQTT publishes it immediately when the broker is connected. Phone background restrictions still apply. A timeout explicitly returns last_known_location without claiming a refresh. Commands are not retained and expire with the request.',
     inputSchema: { device: deviceSchema, timeout_seconds: z.number().int().min(1).max(30).default(15) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   }, wrap(({ device, timeout_seconds }, extra) => requests.request(resolveDevice(principal, device, cfg), principal.id,
     timeout_seconds, AbortSignal.any([disconnect, extra.signal]))));
   return server;
 }
-export function createService(cfg) {
-  const store = new LocationStore(cfg); const requests = new LocationRequests(store);
+export function createService(cfg, fatal = () => {}) {
+  const store = new LocationStore(cfg); const webhook = new Webhook(cfg);
+  const ingest = (device, payload, source = 'owntracks_http') => {
+    if (store.accept(device, payload, source)) { requests.received(device); webhook.push(store.get(device)); }
+  };
+  const mqtt = cfg.mode === 'mqtt' ? new MqttReceiver(cfg, ingest, fatal) : null;
+  const requests = new LocationRequests(store, cfg.mode, mqtt ? (...args) => mqtt.command(...args) : undefined);
+  const separateHttp = cfg.mode === 'http' && (Number(cfg.listen.port) !== cfg.port || cfg.listen.hostname !== cfg.host);
   let active = 0; const activeClients = new Map();
-  const server = http.createServer({ requestTimeout: 10000, headersTimeout: 10000, maxHeaderSize: 16384 }, async (req, res) => {
+  const handler = async (req, res, receiver = false) => {
     res.setHeader('cache-control', 'no-store');
     if (++active > 64) { active--; return json(res, 503, { error: 'busy' }); }
     let counted = true;
@@ -77,8 +85,11 @@ export function createService(cfg) {
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.headers.origin) return json(res, 403, { error: 'browser_origin_not_allowed' });
-      if (url.pathname === '/health' && req.method === 'GET') return json(res, 200, { status: 'ok' });
+      if (url.pathname === '/health' && req.method === 'GET') return json(res, mqtt && !mqtt.ready ? 503 : 200,
+        { status: mqtt && !mqtt.ready ? 'broker_unavailable' : 'ok' });
       if (!['/pub', '/mcp'].includes(url.pathname)) return json(res, 404, { error: 'not_found' });
+      if ((url.pathname === '/pub' && (cfg.mode !== 'http' || (separateHttp && !receiver))) ||
+          (url.pathname === '/mcp' && receiver)) return json(res, 404, { error: 'not_found' });
       if (req.method !== 'POST') { res.setHeader('allow', 'POST'); return json(res, 405, { error: 'method_not_allowed' }); }
       if (url.pathname === '/pub') {
         const device = devicePrincipal(req.headers.authorization, cfg);
@@ -88,7 +99,7 @@ export function createService(cfg) {
         if (payload !== null) {
           if (Array.isArray(payload) || typeof payload !== 'object' || typeof payload._type !== 'string') throw new LocationError('invalid_payload');
           if (payload._type === 'encrypted') throw new LocationError('payload_encryption_unsupported');
-          if (payload._type === 'location' && store.accept(device.id, payload)) requests.received(device.id);
+          if (payload._type === 'location') ingest(device.id, payload);
         }
         return json(res, 200, requests.commands(device.id));
       }
@@ -115,10 +126,31 @@ export function createService(cfg) {
       const code = error instanceof LocationError ? error.code : 'internal_error';
       json(res, code === 'body_too_large' ? 413 : code === 'identity_mismatch' ? 403 : code === 'internal_error' ? 500 : 400, { error: code });
     }
-  });
-  server.maxConnections = 128;
-  return { server, store, requests,
-    async start() { await new Promise((resolve, reject) => { server.once('error', reject); server.listen(cfg.port, cfg.host, resolve); }); return server.address(); },
-    async close() { requests.close(); await new Promise(resolve => server.close(resolve)); store.close(); },
   };
+  const options = { requestTimeout: 10000, headersTimeout: 10000, maxHeaderSize: 16384 };
+  const server = http.createServer(options, (req, res) => handler(req, res));
+  const receiver = separateHttp ? http.createServer(options, (req, res) => handler(req, res, true)) : null;
+  server.maxConnections = 128;
+  if (receiver) receiver.maxConnections = 128;
+  const listen = (server, port, host) => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, resolve); });
+  let closed = false;
+  const service = { server, store, requests, webhook, mqtt,
+    async start() {
+      try {
+        if (mqtt) await mqtt.start();
+        await listen(server, cfg.port, cfg.host);
+        if (receiver) await listen(receiver, Number(cfg.listen.port), cfg.listen.hostname.replace(/^\[|\]$/g, ''));
+        return server.address();
+      } catch (error) { await service.close(); throw error; }
+    },
+    async close() {
+      if (closed) return; closed = true; requests.close();
+      if (mqtt) await mqtt.close();
+      for (const endpoint of [server, receiver].filter(Boolean)) {
+        endpoint.closeAllConnections(); await new Promise(resolve => endpoint.close(resolve));
+      }
+      await webhook.close(); store.close();
+    },
+  };
+  return service;
 }

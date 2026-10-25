@@ -11,7 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const password = 'test-device-password-123456789';
 const token = 'test_client_token_12345678901234567890';
 const token2 = 'other_client_token_12345678901234567890';
-const env = dir => ({ OWNTRACKS_DATA_DIR: dir, OWNTRACKS_LISTEN_HOST: '127.0.0.1', OWNTRACKS_PORT: '0',
+const env = dir => ({ OWNTRACKS_DATA_DIR: dir, OWNTRACKS_LISTEN_URL: 'http://127.0.0.1:0',
   DEVICE_ID: 'android', DEVICE_USERNAME: 'rafael', DEVICE_PASSWORD: password,
   DEVICE_ID_02: 'iphone', DEVICE_USERNAME_02: 'rafael', DEVICE_PASSWORD_02: password+'other',
   CLIENT_ID: 'android-agent', CLIENT_TOKEN: token, CLIENT_DEVICES: 'android',
@@ -19,7 +19,7 @@ const env = dir => ({ OWNTRACKS_DATA_DIR: dir, OWNTRACKS_LISTEN_HOST: '127.0.0.1
 });
 async function fixture(t) {
   const dir = await mkdtemp(join(tmpdir(), 'owntracks-test-'));
-  const config = readConfig(env(dir)); const service = createService(config);
+  const config = { ...readConfig(env(dir)), host: '127.0.0.1', port: 0 }; const service = createService(config);
   const { port } = await service.start(); const base = `http://127.0.0.1:${port}`;
   const clients = [];
   t.after(async () => { await Promise.all(clients.map(c => c.close())); await service.close(); await rm(dir, { recursive: true, force: true }); });

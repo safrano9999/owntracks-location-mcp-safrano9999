@@ -1,7 +1,10 @@
 import { LocationError } from './config.js';
 
 export class LocationRequests {
-  constructor(store) { this.store = store; this.waiters = new Map(); this.clients = new Map(); }
+  constructor(store, transport = 'http', command) {
+    this.store = store; this.transport = transport; this.command = command;
+    this.waiters = new Map(); this.clients = new Map();
+  }
   request(device, clientId, seconds, signal) {
     if ((this.clients.get(clientId) ?? 0) >= 4) throw new LocationError('too_many_pending_requests');
     if (signal.aborted) throw new LocationError('request_cancelled');
@@ -9,6 +12,7 @@ export class LocationRequests {
     const baseline = this.store.get(device)?.timestamp ?? 0;
     const requestedAt = Date.now();
     return new Promise(resolve => {
+      const commandAbort = new AbortController();
       const waiter = { baseline, requestedAt, commandSent: false, resolve: null };
       const pending = this.waiters.get(device) ?? new Set();
       pending.add(waiter); this.waiters.set(device, pending);
@@ -19,14 +23,19 @@ export class LocationRequests {
         if (!pending.size) this.waiters.delete(device);
         this.clients.set(clientId, this.clients.get(clientId) - 1);
         clearTimeout(timer); signal.removeEventListener('abort', abort);
-        resolve({ device, transport: 'http', ...data });
+        commandAbort.abort();
+        resolve({ device, transport: this.transport, ...data });
       };
       waiter.resolve = finish;
       signal.addEventListener('abort', abort, { once: true });
       timer = setTimeout(() => finish({ status: 'timeout', new_fix_received: false,
-        command_delivery: waiter.commandSent ? 'sent_on_device_contact' : 'no_device_contact',
+        command_delivery: this.transport === 'mqtt' ? (waiter.commandSent ? 'sent_to_broker' : 'not_confirmed_by_broker') :
+          (waiter.commandSent ? 'sent_on_device_contact' : 'no_device_contact'),
         last_known_location: this.store.get(device) }), seconds * 1000);
       timer.unref();
+      if (this.command) this.command(device, seconds, commandAbort.signal).then(() => { waiter.commandSent = true; }, () => {
+        finish({ status: 'broker_unavailable', new_fix_received: false, last_known_location: this.store.get(device) });
+      });
     });
   }
   received(device) {
