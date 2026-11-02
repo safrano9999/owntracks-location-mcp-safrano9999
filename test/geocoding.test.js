@@ -40,7 +40,7 @@ test('a road without house number stays a road; no result and disabled lookup re
 test('lookup errors still deliver original coordinates; successful enrichment reaches the hook', async () => {
   for (const mode of ['success','denied','network']) {
     let sent;
-    const hook=new Webhook({webhook:'https://hook.example/mcp/direct',webhookBearer:'bridge-test',googleMapsKey:'test-key'},async (url,options)=>{
+    const hook=new Webhook({webhook:'https://hook.example/mcp/direct',webhookBearer:'bridge-test',webhookAgent:'carassistant',googleMapsKey:'test-key'},async (url,options)=>{
       if (String(url).startsWith('https://maps.googleapis.com/')) {
         if(mode==='network') throw Error('secret error which must not be forwarded');
         return Response.json(mode==='denied' ? {status:'REQUEST_DENIED',error_message:'secret'} : {status:'OK',results:[result]});
@@ -50,6 +50,8 @@ test('lookup errors still deliver original coordinates; successful enrichment re
     });
     hook.push(location); await hook.running;
     assert.equal(sent.payload.latitude,48);
+    assert.equal(sent.agent,'carassistant');
+    assert.equal(sent.session,undefined);
     assert.equal(sent.payload.geocoding.status,mode==='success' ? 'ok' : 'unavailable');
     assert.ok(!JSON.stringify(sent).includes('secret'));
     await hook.close();

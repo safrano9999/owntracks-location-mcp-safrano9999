@@ -64,13 +64,17 @@ export function readConfig(env = process.env) {
   } catch { throw new LocationError('invalid_listener_or_webhook_url'); }
   const webhookBearer = env.OWNTRACKS_WEBHOOK_BEARER?.trim() || '';
   if (/[\r\n]/.test(webhookBearer) || webhookBearer.length > 4096 || (webhookBearer && !webhook)) throw new LocationError('invalid_webhook_bearer');
+  const webhookAgent = env.OWNTRACKS_WEBHOOK_AGENT?.trim() || '';
+  const webhookSession = env.OWNTRACKS_WEBHOOK_SESSION?.trim() || '';
+  if ((webhookAgent && !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(webhookAgent)) ||
+      /[\x00-\x20]/.test(webhookSession) || webhookSession.length > 256) throw new LocationError('invalid_webhook_route');
   const googleMapsKey = env.GOOGLE_MAPS_API_KEY?.trim() || '';
   const geocodingLanguage = env.OWNTRACKS_GEOCODING_LANGUAGE?.trim() || 'en';
   if (/[\r\n]/.test(googleMapsKey) || googleMapsKey.length > 4096 || !/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(geocodingLanguage)) throw new LocationError('invalid_geocoding_configuration');
   const mode = listen.protocol.slice(0, -1);
   if (mode === 'mqtt' && (new Set([...devices.values()].map(d => d.username)).size !== devices.size ||
       [...devices.values()].some(d => d.username === 'location-mcp'))) throw new LocationError('mqtt_requires_unique_device_usernames');
-  return { devices, clients, defaultDevice, mode, listen, webhook, webhookBearer, googleMapsKey, geocodingLanguage,
+  return { devices, clients, defaultDevice, mode, listen, webhook, webhookBearer, webhookAgent, webhookSession, googleMapsKey, geocodingLanguage,
     host: '0.0.0.0', port: 8000,
     dataDir: env.OWNTRACKS_DATA_DIR?.trim() || '/data',
     freshSeconds: integer(env, 'OWNTRACKS_FRESH_SECONDS', 300, 1, 86400),

@@ -108,3 +108,7 @@ Install Node.js 26.12.1 or newer. For MQTT also install Mosquitto and `mosquitto
 - [OwnTracks JSON schema](https://owntracks.org/booklet/tech/json/)
 - [Google reverse geocoding](https://developers.google.com/maps/documentation/geocoding/guides-v3/requests-reverse-geocoding)
 - [Public Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/)
+
+## OpenClaw MCP notifications
+
+Set `OWNTRACKS_WEBHOOK_URL` to the bridge `/mcp/direct` endpoint. `OWNTRACKS_WEBHOOK_BEARER` is optional and must match the bridge's shared bearer when authentication is configured. Set `OWNTRACKS_WEBHOOK_AGENT=carassistant` to select that agent; leave `OWNTRACKS_WEBHOOK_SESSION` empty for its main session. Empty selectors or `default` use the bridge defaults. The caller chooses the agent; the bridge contains no OwnTracks-specific routing.

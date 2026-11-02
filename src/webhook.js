@@ -18,6 +18,8 @@ export class Webhook {
       const geocoding = await this.geocoder.lookup(location, this.abort.signal);
       if (this.stopping) return;
       const body = webhookBody(location, geocoding);
+      if (this.cfg.webhookAgent) body.agent = this.cfg.webhookAgent;
+      if (this.cfg.webhookSession) body.session = this.cfg.webhookSession;
       try {
         const response = await this.fetcher(this.cfg.webhook, { method: 'POST', redirect: 'error',
           signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(10000)]),
